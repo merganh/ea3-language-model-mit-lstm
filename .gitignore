@@ -1,0 +1,8 @@
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/
+.playwright-mcp/
+EA3_DeepLearning.pdf
+ea3-*.png

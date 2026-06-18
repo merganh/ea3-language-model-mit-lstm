@@ -1,0 +1,1364 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>EA 3: Language Model mit LSTM</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --soft: #f5f5f5;
+    --primary: #1a1a1a;
+    --primary-dark: #000000;
+    --primary-light: #ededed;
+    --accent: #2a2a2a;
+    --success: #2e7d32;
+    --success-bg: #e8f5e9;
+    --error: #c62828;
+    --error-bg: #ffebee;
+    --warn: #ef6c00;
+    --warn-bg: #fff3e0;
+    --text: #1a1a1a;
+    --text-muted: #6b6b6b;
+    --border: #d4d4d4;
+    --border-strong: #1a1a1a;
+    --shadow: 0 1px 2px rgba(0,0,0,.05);
+    --shadow-lg: 0 2px 6px rgba(0,0,0,.06);
+    --col-train: #1565c0;
+    --col-test:  #ef6c00;
+    --col-bar:   #1a1a1a;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+
+  header {
+    background: #1a1a1a;
+    color: #fff;
+    padding: 2.5rem 1.5rem 2rem;
+    border-bottom: 1px solid #000;
+  }
+  header .wrap { max-width: 1080px; margin: 0 auto; }
+  header h1 { margin: 0 0 .35rem; font-size: 1.85rem; font-weight: 600; }
+  header p { margin: 0; opacity: .92; font-size: 1rem; }
+  header .meta {
+    margin-top: 1rem; font-size: .85rem; opacity: .75;
+    display: flex; flex-wrap: wrap; gap: .25rem 1rem;
+  }
+
+  main { max-width: 1080px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+
+  section { margin-bottom: 3rem; }
+
+  h2 {
+    font-size: 1.35rem; margin: 0 0 1rem;
+    padding-bottom: .5rem; border-bottom: 1px solid var(--border);
+  }
+  h2 .num {
+    display: inline-block; background: #1a1a1a; color: #fff;
+    border-radius: 2px; padding: .15rem .55rem; margin-right: .55rem;
+    font-size: .85rem; vertical-align: middle; letter-spacing: .03em;
+  }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .8rem; color: var(--text-muted); font-weight: 500; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid #1a1a1a;
+    border-radius: 4px;
+    box-shadow: var(--shadow);
+    padding: 1rem 1.1rem 1.1rem;
+    margin-bottom: 1.25rem;
+  }
+  .card.is-train { border-left-color: var(--col-train); }
+  .card.is-test  { border-left-color: var(--col-test); }
+  .card h4 { margin: 0 0 .35rem; font-size: .95rem; font-weight: 600; }
+  .card .sub { font-size: .82rem; color: var(--text-muted); margin: 0 0 .65rem; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-bottom: 1.25rem; }
+
+  .chart-wrap { position: relative; min-height: 240px; }
+  .chart-wrap.tall { min-height: 300px; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+  .btn {
+    display: inline-block; padding: .5rem 1rem;
+    background: #1a1a1a; color: #fff;
+    border: 1px solid #1a1a1a; border-radius: 2px;
+    font-size: .9rem; font-weight: 500; cursor: pointer;
+    transition: background .15s, color .15s;
+    font-family: inherit;
+  }
+  .btn:hover { background: #fff; color: #1a1a1a; }
+  .btn:disabled { background: #fff; color: var(--text-muted); border-color: var(--border); cursor: not-allowed; }
+  .btn.secondary { background: #fff; color: #1a1a1a; }
+  .btn.secondary:hover { background: #1a1a1a; color: #fff; }
+  .btn.small { padding: .35rem .7rem; font-size: .82rem; }
+  .btn.danger { background:#fff; color: var(--error); border-color: var(--error); }
+  .btn.danger:hover { background: var(--error); color:#fff; }
+
+  .global-status {
+    background: var(--soft); color: var(--text);
+    border-left: 3px solid #1a1a1a;
+    padding: .65rem 1rem; border-radius: 0;
+    font-size: .9rem; margin-bottom: 1.25rem;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  .global-status.is-ready { background: var(--success-bg); border-left-color: var(--success); }
+  .global-status.is-error { background: var(--error-bg); border-left-color: var(--error); color: var(--error); }
+  .global-status.is-warn  { background: var(--warn-bg);  border-left-color: var(--warn); }
+
+  .progress { margin-top: .4rem; height: 4px; width: 100%; background: #ddd; border-radius: 2px; overflow: hidden; }
+  .progress > span { display: block; height: 100%; width: 0%; background: #1a1a1a; transition: width .15s linear; }
+
+  .params {
+    background: var(--soft); border-radius: 4px;
+    padding: .55rem .85rem; font-size: .85rem;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    color: var(--text); margin-bottom: 1rem; line-height: 1.5;
+  }
+  .params span { font-weight: 600; }
+
+  .statline {
+    display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; margin: 0 0 1rem;
+    font-size: .9rem; font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  .statline b { font-weight: 600; }
+
+  details.dev-panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 4px; padding: 0; margin: 0 0 1.25rem;
+  }
+  details.dev-panel > summary {
+    cursor: pointer; padding: .6rem 1rem; font-size: .85rem; font-weight: 500;
+    color: var(--text-muted); list-style: none;
+    display: flex; align-items: center; gap: .5rem; user-select: none;
+  }
+  details.dev-panel > summary::-webkit-details-marker { display: none; }
+  details.dev-panel > summary::before {
+    content: "▸"; display: inline-block; transition: transform .15s;
+    color: var(--text-muted); font-size: .75rem;
+  }
+  details.dev-panel[open] > summary::before { transform: rotate(90deg); }
+  details.dev-panel[open] > summary { color: var(--text); }
+  .dev-body { padding: .25rem 1rem 1rem; border-top: 1px solid var(--border); }
+  .dev-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: .55rem .9rem; margin: .75rem 0 .9rem;
+  }
+  .dev-grid label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; color: var(--text-muted); }
+  .dev-grid input {
+    padding: .35rem .55rem; font-size: .9rem;
+    border: 1px solid var(--border); border-radius: 2px;
+    background: #fff; color: var(--text);
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  .dev-grid input:focus { outline: 2px solid #1a1a1a; outline-offset: 1px; border-color: #1a1a1a; }
+  .dev-buttons { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  .dev-note { margin-top: .55rem; font-size: .78rem; color: var(--text-muted); line-height: 1.4; }
+
+  /* Interaktion */
+  .prompt-box {
+    width: 100%; min-height: 90px; resize: vertical;
+    padding: .7rem .85rem; font-size: 1rem; line-height: 1.5;
+    border: 1px solid var(--border); border-radius: 4px;
+    font-family: inherit; color: var(--text); background: #fff;
+  }
+  .prompt-box:focus { outline: 2px solid #1a1a1a; outline-offset: 1px; border-color: #1a1a1a; }
+  .field-hint { font-size: .8rem; color: var(--text-muted); margin: .35rem 0 .8rem; }
+  .field-msg { font-size: .85rem; margin: .35rem 0 .8rem; min-height: 1.2em; }
+  .field-msg.ok   { color: var(--success); }
+  .field-msg.warn { color: var(--warn); }
+  .field-msg.err  { color: var(--error); }
+  .tokens-preview {
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .82rem;
+    color: var(--text-muted); margin: .25rem 0 .8rem; word-break: break-word;
+  }
+  .tokens-preview code { background: var(--soft); padding: 0 .25rem; border-radius: 3px; margin: 0 .1rem; }
+
+  .pred-area { margin-top: 1rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0 1rem; }
+  .chip {
+    display: inline-flex; align-items: baseline; gap: .4rem;
+    padding: .4rem .7rem; border: 1px solid var(--border-strong);
+    background: #fff; color: var(--text); border-radius: 999px;
+    font-size: .9rem; cursor: pointer; font-family: inherit;
+    transition: background .12s, color .12s;
+  }
+  .chip:hover, .chip:focus-visible { background: #1a1a1a; color: #fff; outline: none; }
+  .chip .p { font-size: .78rem; color: var(--text-muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .chip:hover .p, .chip:focus-visible .p { color: #cfcfcf; }
+  .chip.top { border-width: 2px; }
+
+  /* Resultate */
+  table.result-table { border-collapse: collapse; margin: .5rem 0 1rem; font-size: .9rem; width: 100%; }
+  table.result-table th, table.result-table td { border: 1px solid var(--border); padding: .4rem .7rem; text-align: left; }
+  table.result-table th { background: var(--soft); font-weight: 600; }
+  table.result-table td.num { font-family: ui-monospace, Menlo, Consolas, monospace; text-align: right; }
+  table.result-table tr.train td:first-child { border-left: 3px solid var(--col-train); }
+  table.result-table tr.test  td:first-child { border-left: 3px solid var(--col-test); }
+
+  .recon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: .75rem 0; }
+  .recon-box { background: var(--soft); border-radius: 4px; padding: .75rem .85rem; font-size: .92rem; line-height: 1.6; }
+  .recon-box h5 { margin: 0 0 .5rem; font-size: .85rem; color: var(--text-muted); font-weight: 600; }
+  .recon-box .match { background: #c8e6c9; border-radius: 2px; }
+  .recon-box .miss  { background: #ffcdd2; border-radius: 2px; }
+
+  .prose { max-width: 740px; }
+  .prose p { margin: 0 0 .75rem; }
+  .prose ul { padding-left: 1.4rem; margin: 0 0 1rem; }
+  .prose li { margin-bottom: .35rem; }
+  .prose a { color: #1a1a1a; text-decoration-thickness: 1px; }
+  .prose a:hover { text-decoration-thickness: 2px; }
+  .prose code { background: var(--soft); padding: 0 .3rem; border-radius: 3px; font-size: .9em; }
+
+  footer { border-top: 1px solid var(--border); padding-top: 1.5rem; font-size: .85rem; color: var(--text-muted); }
+
+  @media (max-width: 720px) {
+    .grid-2 { grid-template-columns: 1fr; }
+    .recon-grid { grid-template-columns: 1fr; }
+    header h1 { font-size: 1.5rem; }
+    main { padding: 1.5rem 1rem 3rem; }
+  }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+  /* Kontextsensitive Hilfe (ISO 9241-110) */
+  .help { position: relative; display: inline-block; margin-left: .5rem; vertical-align: middle; }
+  .help-btn {
+    width: 1.4rem; height: 1.4rem; padding: 0;
+    border: 1px solid var(--border-strong); background: #fff; color: var(--text);
+    border-radius: 50%; font-size: .8rem; font-weight: 600; cursor: help; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .help-btn:hover, .help-btn:focus-visible { background: var(--text); color: #fff; outline: none; }
+  .help-popover {
+    display: none; position: absolute; top: calc(100% + .35rem); left: 50%; transform: translateX(-50%);
+    width: min(360px, 80vw); background: #fff; color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 4px;
+    padding: .7rem .85rem; font-size: .85rem; line-height: 1.45;
+    box-shadow: var(--shadow-lg); z-index: 10; text-align: left; font-weight: normal;
+  }
+  .help-popover::before {
+    content: ""; position: absolute; top: -7px; left: 50%; transform: translateX(-50%) rotate(45deg);
+    width: 12px; height: 12px; background: #fff;
+    border-left: 1px solid var(--border-strong); border-top: 1px solid var(--border-strong);
+  }
+  .help.is-open .help-popover { display: block; }
+  .help-popover h4 { margin: 0 0 .35rem; font-size: .9rem; font-weight: 600; }
+  .help-popover p { margin: 0 0 .35rem; }
+  .help-popover p:last-child { margin-bottom: 0; }
+  .help-popover kbd {
+    display: inline-block; padding: .05rem .35rem; background: var(--soft);
+    border: 1px solid var(--border); border-radius: 3px; font-size: .78rem;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>EA 3: Language Model mit LSTM</h1>
+    <p>Wortvorhersage (Next Word Prediction) mit einem gestackten Long Short-Term Memory Netzwerk in TensorFlow.js, trainiert auf drei Märchen der Brüder Grimm.</p>
+    <div class="meta">
+      <span>Hamid Mergan</span>
+      <span>TH Lübeck</span>
+      <span>Modul Deep Learning</span>
+      <span>Sommersemester 2026</span>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <div id="globalStatus" class="global-status" role="status" aria-live="polite">
+    Initialisiere TensorFlow.js …
+    <div class="progress" id="globalProgress" aria-hidden="true"><span></span></div>
+  </div>
+
+  <!-- L1 Korpus -->
+  <section aria-labelledby="l1">
+    <h2 id="l1"><span class="num">L1</span>Korpus &amp; Vokabular
+      <span class="help">
+        <button type="button" class="help-btn" aria-label="Hilfe zu L1" aria-expanded="false">?</button>
+        <span class="help-popover" role="tooltip">
+          <h4>Worauf lernt das Modell?</h4>
+          <p>Trainingsgrundlage sind drei gemeinfreie Märchen der Brüder Grimm (Projekt Gutenberg). Der Text wird in Tokens zerlegt: Kleinschreibung, Satzzeichen werden eigene Tokens, Anführungs- und Gedankenstriche entfallen.</p>
+          <p>Aus allen Tokens entsteht das <em>Dictionary</em> (Vokabular). Seine Größe ist zugleich die Dimension des Softmax-Outputs.</p>
+        </span>
+      </span>
+    </h2>
+    <p class="prose">
+      Das Sprachmodell wird auf einem bewusst kleinen, kohärenten Korpus trainiert (Hinweis der Aufgabe: „Starten Sie mit wenigen Daten"). Ein kleiner Korpus macht außerdem die Frage nach der Rekonstruktion der Trainingsdaten (siehe L4) erst anschaulich.
+    </p>
+    <div class="statline">
+      <span><b>Quelle:</b> <span id="corpusName">Grimms Märchen</span></span>
+      <span><b>Tokens:</b> <span id="statTokens">…</span></span>
+      <span><b>Vokabular:</b> <span id="statVocab">…</span></span>
+      <span><b>Train/Test-Sequenzen:</b> <span id="statSeq">…</span></span>
+    </div>
+    <div class="card">
+      <h4>Textauszug</h4>
+      <p class="sub">Anfang des Korpus (Originalschreibweise, vor der Tokenisierung).</p>
+      <div id="corpusExcerpt" class="prose" style="white-space: pre-wrap; max-height: 220px; overflow:auto; font-size:.92rem;">…</div>
+    </div>
+  </section>
+
+  <!-- L2 Modell & Training -->
+  <section aria-labelledby="l2">
+    <h2 id="l2"><span class="num">L2</span>Modell &amp; Training
+      <span class="help">
+        <button type="button" class="help-btn" aria-label="Hilfe zu L2" aria-expanded="false">?</button>
+        <span class="help-popover" role="tooltip">
+          <h4>Die Architektur</h4>
+          <p>Eine Embedding-Schicht bildet jeden Wort-Index auf einen Vektor ab. Darauf folgen zwei gestapelte LSTM-Layer mit je 100 Units und ein Dense-Layer mit Softmax über das gesamte Vokabular.</p>
+          <p>Beim Öffnen wird ein vortrainiertes Modell geladen. Über <kbd>Modell neu trainieren</kbd> kannst du es mit eigenen Hyperparametern neu lernen und den Loss live beobachten.</p>
+        </span>
+      </span>
+    </h2>
+
+    <div class="params">
+      Architektur: Embedding(<span id="pEmb">…</span>) → 2× LSTM(<span id="pUnits">…</span>) → Dense Softmax(<span id="pVocab">…</span>)
+      · Kontextfenster: <span id="pSeq">…</span> Tokens
+      · Optimizer: Adam · Loss: Categorical Cross-Entropy · Dropout: <span id="pDrop">…</span>
+      · Lernrate: <span id="pLr">…</span> · Batch: <span id="pBatch">…</span> · Epochen: <span id="pEpochs">…</span>
+    </div>
+
+    <details class="dev-panel">
+      <summary>Entwicklung: Hyperparameter, neu trainieren &amp; Modell-Datei</summary>
+      <div class="dev-body">
+        <div class="dev-grid">
+          <label>Epochen <input type="number" id="inEpochs" min="1" max="2000" step="1"></label>
+          <label>Batch-Size <input type="number" id="inBatch" min="1" max="512" step="1"></label>
+          <label>Lernrate <input type="number" id="inLr" min="0.0001" max="1" step="0.001"></label>
+          <label>Kontextfenster <input type="number" id="inSeq" min="2" max="20" step="1"></label>
+          <label>Embedding-Dim <input type="number" id="inEmb" min="8" max="256" step="1"></label>
+          <label>LSTM-Units <input type="number" id="inUnits" min="16" max="400" step="1"></label>
+        </div>
+        <div class="dev-buttons">
+          <button class="btn small" type="button" id="btnTrain">Modell neu trainieren</button>
+          <button class="btn small secondary" type="button" id="btnSaveModel">Modell als Datei speichern</button>
+          <button class="btn small secondary" type="button" id="btnLoadModel">Modell aus Datei laden</button>
+          <input type="file" class="sr-only" id="modelFileInput" multiple accept=".json,.bin">
+          <button class="btn small danger" type="button" id="btnClearCache">Cache leeren</button>
+        </div>
+        <p class="dev-note">Neu trainieren ersetzt das aktive Modell für diese Sitzung (im Browser-Cache gespeichert). „Cache leeren" stellt beim nächsten Laden das ausgelieferte, vortrainierte Modell wieder her. Architekturänderungen (Fenster/Embedding/Units) wirken erst nach „Modell neu trainieren".</p>
+      </div>
+    </details>
+
+    <div class="card">
+      <h4>Trainingsverlauf</h4>
+      <p class="sub">Loss (Categorical Cross-Entropy) und Top-1-Accuracy je Epoche auf den Trainingsdaten.</p>
+      <div class="chart-wrap"><canvas id="lossChart"></canvas></div>
+      <p id="trainInfo" class="dev-note"></p>
+    </div>
+  </section>
+
+  <!-- L3 Interaktion -->
+  <section aria-labelledby="l3">
+    <h2 id="l3"><span class="num">L3</span>Interaktive Wortvorhersage
+      <span class="help">
+        <button type="button" class="help-btn" aria-label="Hilfe zu L3" aria-expanded="false">?</button>
+        <span class="help-popover" role="tooltip">
+          <h4>So bedienst du die Vorhersage</h4>
+          <p><b>Vorhersage:</b> zeigt die wahrscheinlichsten nächsten Wörter. Klicke einen Vorschlag, um ihn anzuhängen – danach folgt automatisch die nächste Vorhersage.</p>
+          <p><b>Weiter:</b> übernimmt das wahrscheinlichste Wort. <b>Auto:</b> generiert bis zu 10 Wörter (mit <b>Stopp</b> abbrechbar). <b>Reset:</b> leert Text und stellt das Netz zurück.</p>
+          <p>Eingabe = vollständige, durch Leerzeichen getrennte Wörter. Unbekannte Wörter werden gemeldet.</p>
+        </span>
+      </span>
+    </h2>
+
+    <label for="promptInput" class="sr-only">Eingabetext</label>
+    <textarea id="promptInput" class="prompt-box" placeholder="Gib einen Anfangstext ein, z. B.: es war einmal ein"></textarea>
+    <p class="field-hint">Nur vollständige, durch Leerzeichen getrennte Wörter. Satzzeichen werden automatisch als eigene Tokens behandelt.</p>
+    <div id="promptMsg" class="field-msg" role="status" aria-live="polite"></div>
+    <div id="tokensPreview" class="tokens-preview" aria-live="polite"></div>
+
+    <div class="toolbar">
+      <button id="btnPredict" class="btn" type="button">Vorhersage</button>
+      <button id="btnNext" class="btn secondary" type="button">Weiter</button>
+      <button id="btnAuto" class="btn secondary" type="button">Auto (max. 10)</button>
+      <button id="btnStop" class="btn secondary" type="button" disabled>Stopp</button>
+      <button id="btnReset" class="btn secondary" type="button">Reset</button>
+    </div>
+
+    <div class="pred-area">
+      <div class="card">
+        <h4>Wahrscheinlichste nächste Wörter</h4>
+        <p class="sub">Top-<span id="topNlabel">10</span> der Softmax-Verteilung. Klicke einen Vorschlag zum Anhängen.</p>
+        <div id="chips" class="chips" role="list"></div>
+        <div class="chart-wrap"><canvas id="predChart"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- L4 Experimente & Resultate -->
+  <section aria-labelledby="l4">
+    <h2 id="l4"><span class="num">L4</span>Experimente &amp; Resultate
+      <span class="help">
+        <button type="button" class="help-btn" aria-label="Hilfe zu L4" aria-expanded="false">?</button>
+        <span class="help-popover" role="tooltip">
+          <h4>Wie wird gemessen?</h4>
+          <p><b>Top-k-Trefferquote:</b> Anteil der Stellen, an denen das wahre nächste Wort unter den k wahrscheinlichsten liegt (k = 1, 5, 10, 20, 100).</p>
+          <p><b>Perplexity:</b> exp(mittlerer Cross-Entropy-Loss) – je kleiner, desto sicherer das Modell. Getrennt für Trainings- und Testsequenzen.</p>
+        </span>
+      </span>
+    </h2>
+
+    <h3>1) Netzwerkarchitektur (Experiment &amp; Begründung)</h3>
+    <div class="prose">
+      <p>
+        Getestet wurden drei Konfigurationen bei sonst gleichen Lernparametern (Adam, Lernrate 0.001, Batch 32, 200 Epochen, Dropout 0.2). Auf diesem bewusst kleinen Korpus generalisiert keine Variante gut – die Test-Perplexity ist durchweg hoch (Overfitting). Erkennbar ist ein klarer Zusammenhang: mehr Kapazität (größeres Kontextfenster, mehr Units, größeres Embedding) lernt den Korpus vollständiger auswendig (Rekonstruktion bis 100 %), wird dadurch auf den Testsequenzen aber überkonfident, was die Test-Perplexity sogar erhöht. Das kleinste Modell hat die niedrigste Test-Perplexity, gibt den Trainingstext aber kaum wörtlich wieder.
+      </p>
+      <table class="result-table" id="archTable">
+        <thead><tr><th>Variante</th><th>Kontext</th><th>LSTM</th><th>Embedding</th><th>Test-Perplexity</th><th>Rekonstruktion</th></tr></thead>
+        <tbody id="archTableBody">
+          <tr><td>Klein</td><td class="num">3</td><td class="num">1×100</td><td class="num">32</td><td class="num">≈ 5.6·10⁴</td><td class="num">32 %</td></tr>
+          <tr><td>Final (vorgegeben)</td><td class="num">5</td><td class="num">2×100</td><td class="num">64</td><td class="num">≈ 1.0·10⁵</td><td class="num">100 %</td></tr>
+          <tr><td>Groß</td><td class="num">8</td><td class="num">2×150</td><td class="num">96</td><td class="num">≈ 2.3·10⁵</td><td class="num">100 %</td></tr>
+        </tbody>
+      </table>
+      <p class="dev-note">Werte aus den dokumentierten Vergleichsläufen (positionaler Train/Test-Split, identische Lernparameter). Rekonstruktion = Anteil wörtlich getroffener Tokens bei Greedy-Generierung ab dem Textanfang (siehe L4.3).</p>
+      <p>
+        Als <strong>finale Architektur</strong> dient die in der Aufgabe vorgegebene Variante: <strong>2 gestapelte LSTM-Layer mit je 100 Units</strong>, davor eine Embedding-Schicht (Dim 64) statt eines speicherintensiven One-Hot-Inputs, dahinter ein Softmax über das gesamte Dictionary; Kontextfenster 5 Tokens, Adam mit Lernrate 0.001, Batch 32, leichtes Dropout (0.2) zur Glättung des Trainings. Sie ist ein sinnvoller Kompromiss aus Lernkapazität und Trainingszeit und zeigt das Wortvorhersage- und Memorierungsverhalten am deutlichsten.
+      </p>
+    </div>
+
+    <h3>2) Trefferquote (Top-k) und Perplexity</h3>
+    <div class="grid-2">
+      <div class="card">
+        <h4>Trefferquote nach k</h4>
+        <p class="sub">Anteil korrekter Vorhersagen, wenn das wahre Wort unter den Top-k liegt.</p>
+        <div class="chart-wrap"><canvas id="kAccChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h4>Kennzahlen</h4>
+        <p class="sub">Trainings- gegen Testsequenzen (positionaler Split).</p>
+        <table class="result-table" id="kTable">
+          <thead><tr><th>Daten</th><th>k=1</th><th>k=5</th><th>k=10</th><th>k=20</th><th>k=100</th><th>Perplexity</th></tr></thead>
+          <tbody>
+            <tr class="train"><td>Train</td><td class="num" data-m="train-1">…</td><td class="num" data-m="train-5">…</td><td class="num" data-m="train-10">…</td><td class="num" data-m="train-20">…</td><td class="num" data-m="train-100">…</td><td class="num" data-m="train-ppl">…</td></tr>
+            <tr class="test"><td>Test</td><td class="num" data-m="test-1">…</td><td class="num" data-m="test-5">…</td><td class="num" data-m="test-10">…</td><td class="num" data-m="test-20">…</td><td class="num" data-m="test-100">…</td><td class="num" data-m="test-ppl">…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h3>3) Rekonstruktion der Trainingsdaten &amp; Datenschutz</h3>
+    <div class="prose">
+      <p>
+        Greedy-Generierung ab dem Textanfang (Seed = erste <span id="seedLen">5</span> Tokens) und Vergleich mit dem Original: <span class="recon-box match" style="padding:0 .25rem">grün</span> = wörtlich getroffen, <span class="recon-box miss" style="padding:0 .25rem">rot</span> = abweichend.
+      </p>
+      <p><button class="btn small" type="button" id="btnRecon">Rekonstruktion starten</button> <span id="reconRate" class="dev-note"></span></p>
+      <div class="recon-grid">
+        <div class="recon-box"><h5>Modell (autoregressiv generiert)</h5><div id="reconGen">…</div></div>
+        <div class="recon-box"><h5>Original-Korpus</h5><div id="reconOrig">…</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Diskussion -->
+  <section aria-labelledby="diskussion">
+    <h2 id="diskussion">Diskussion</h2>
+    <div class="prose" id="discussion">
+      <p>Werte werden aus dem aktuellen Lauf befüllt …</p>
+    </div>
+  </section>
+
+  <!-- Dokumentation -->
+  <section aria-labelledby="doku">
+    <h2 id="doku">Dokumentation</h2>
+
+    <h3>Technische Umsetzung</h3>
+    <div class="prose">
+      <p>Die Anwendung ist eine einzige <code>index.html</code> ohne Build-Schritt. Eingebunden sind zwei Bibliotheken über jsDelivr:</p>
+      <ul>
+        <li><strong>TensorFlow.js 4.22</strong> – Aufbau, Training und Inferenz des LSTM laufen vollständig im Browser über <code>tf.sequential()</code>, <code>tf.layers.embedding</code>, <code>tf.layers.lstm</code>, <code>model.fit</code> und <code>model.predict</code>.</li>
+        <li><strong>Chart.js 4.4.7</strong> – Loss-Kurve, Trefferquote nach k und die Wahrscheinlichkeitsverteilung der Vorhersage. Bewusst Chart.js (statt tfjs-vis), damit die Seite visuell zur EA2-Lösung passt.</li>
+      </ul>
+      <p>
+        <strong>Vortrainiertes Modell:</strong> Beim ersten Laden werden <code>pretrained/model.json</code> + <code>weights.bin</code>, das Vokabular (<code>pretrained/lm-meta.json</code>) und der Korpus (<code>pretrained/corpus.txt</code>) geladen, sodass Vorhersagen ohne Wartezeit verfügbar sind. Ein neu trainiertes Modell wird im <code>IndexedDB</code> des Browsers gecacht und über „Cache leeren" wieder entfernt.
+      </p>
+      <p>
+        <strong>Besonderheiten:</strong> Wortvorhersage ist eine Multi-Class-Classification; als Verlust dient daher der (Sparse) Categorical Cross-Entropy – mathematisch identisch zum kategorialen Cross-Entropy, aber ohne große One-Hot-Zieltensoren. Der Tokenizer reserviert Index 0 für Padding und Index 1 für unbekannte Wörter (<code>&lt;unk&gt;</code>). Kurze Eingaben werden links mit Padding aufgefüllt, längere auf die letzten Fenster-Tokens gekürzt; Padding betrifft nur die ersten Sequenzen des Korpus und ist daher vernachlässigbar.
+      </p>
+    </div>
+
+    <h3>Fachliche Logik und Ansatz</h3>
+    <div class="prose">
+      <p>
+        Aus dem Korpus entsteht eine Folge von Token-Indizes. Über ein gleitendes Fenster fester Länge (Kontext) sagt das Modell jeweils das nächste Token vorher; das ist das klassische n-Gram-artige Sprachmodell, hier mit einem rekurrenten LSTM realisiert. Autoregressiv – das vorhergesagte Wort wird angehängt und dient als neuer Kontext – lässt sich daraus Text generieren (Buttons „Weiter"/„Auto").
+      </p>
+      <p>
+        Für ehrliche Kennzahlen werden die Sequenzen positional in 85 % Trainings- und 15 % Testsequenzen geteilt; trainiert wird nur auf dem Trainingsteil. Top-k-Trefferquote und Perplexity werden für beide Teile berechnet. Der Unterschied zwischen Train und Test zeigt, wie stark das kleine Modell den Korpus auswendig lernt.
+      </p>
+      <p>
+        <strong>Datenschutz:</strong> Bei kleinem Korpus reproduziert das Modell ab dem Seed große Teile des Originals wörtlich (L4.3). Ein Sprachmodell speichert also implizit seine Trainingsdaten – bei personenbezogenen oder vertraulichen Texten ein reales Datenschutzproblem, weil sich Inhalte über geschickte Prompts teils rekonstruieren lassen.
+      </p>
+      <p>Quellen:</p>
+      <ul>
+        <li>Brüder Grimm: „Deutsche Märchen", Projekt Gutenberg, <a href="https://www.gutenberg.org/ebooks/77905" target="_blank" rel="noopener">gutenberg.org/ebooks/77905</a> (gemeinfrei)</li>
+        <li>TensorFlow.js API Reference, <a href="https://js.tensorflow.org/api/latest/" target="_blank" rel="noopener">js.tensorflow.org/api/latest</a></li>
+        <li>T. Mikolov et al.: „Recurrent neural network based language model", INTERSPEECH 2010</li>
+        <li>Hochreiter, Schmidhuber: „Long Short-Term Memory", Neural Computation, 1997</li>
+        <li>Perplexity: <a href="https://leimao.github.io/blog/Entropy-Perplexity/" target="_blank" rel="noopener">leimao.github.io/blog/Entropy-Perplexity</a></li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <p>Berechnung läuft vollständig im Browser. Es werden keine Daten an einen Server gesendet; ein neu trainiertes Modell liegt ausschließlich im IndexedDB des Browsers und kann über „Cache leeren" entfernt werden. Das vortrainierte Modell wird statisch aus <code>/pretrained/</code> geladen.</p>
+  </footer>
+
+</main>
+
+<script>
+"use strict";
+
+// =====================================================
+// Konfiguration
+// =====================================================
+const CFG = {
+  seqLen: 5,
+  embeddingDim: 64,
+  units: 100,
+  numLayers: 2,
+  dropout: 0.2,
+  lr: 0.001,
+  batch: 32,
+  epochs: 200,
+  topN: 10,
+  autoMax: 10,
+  autoDelayMs: 450,
+  reconWords: 50,
+  kValues: [1, 5, 10, 20, 100],
+  trainFrac: 0.85,
+  CACHE_VERSION: 1
+};
+const PRETRAINED = {
+  model:  "./pretrained/model.json",
+  meta:   "./pretrained/lm-meta.json",
+  corpus: "./pretrained/corpus.txt"
+};
+const MODEL_CACHE_KEY = "indexeddb://ea3-lm-v" + CFG.CACHE_VERSION;
+const PAD = "<pad>", UNK = "<unk>";
+const PAD_IDX = 0, UNK_IDX = 1;
+
+// =====================================================
+// Tokenizer (identisch für Training und Inferenz)
+// =====================================================
+function tokenize(text) {
+  return text.toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/[»«"“”„(){}\[\]]/g, " ")
+    .replace(/[-–—]+/g, " ")
+    .replace(/([.,!?;:])/g, " $1 ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+}
+function detokenize(tokens) {
+  return tokens.join(" ").replace(/\s+([.,!?;:])/g, "$1");
+}
+
+// =====================================================
+// Globaler Zustand
+// =====================================================
+let model = null;
+let vocab = null;          // { tokens: [...], idx: Map }
+let corpusText = "";
+let corpusIds = [];        // Token-Indizes des gesamten Korpus
+let splitInfo = null;      // { trainXs, trainYs, testXs, testYs, nTrain }
+let lastMetrics = null;    // { train:{acc:{}, ppl}, test:{...} }
+let autoStop = false;
+let busy = false;
+let charts = {};           // chart.js Instanzen
+let loadedHistory = null;  // Loss-Verlauf des geladenen vortrainierten Modells
+
+// =====================================================
+// Vokabular
+// =====================================================
+function buildVocab(tokens) {
+  const freq = new Map();
+  for (const t of tokens) freq.set(t, (freq.get(t) || 0) + 1);
+  const sorted = [...freq.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+  const list = [PAD, UNK, ...sorted];
+  return makeVocab(list);
+}
+function makeVocab(list) {
+  const idx = new Map();
+  list.forEach((t, i) => idx.set(t, i));
+  return { tokens: list, idx };
+}
+function toId(token) {
+  const i = vocab.idx.get(token);
+  return i === undefined ? UNK_IDX : i;
+}
+function idsFromText(text) {
+  return tokenize(text).map(toId);
+}
+
+// =====================================================
+// Sequenzen + Split
+// =====================================================
+function buildSequences(ids, seqLen) {
+  const xs = [], ys = [];
+  for (let t = 1; t < ids.length; t++) {
+    const ctx = [];
+    for (let j = t - seqLen; j < t; j++) ctx.push(j < 0 ? PAD_IDX : ids[j]);
+    xs.push(ctx);
+    ys.push(ids[t]);
+  }
+  return { xs, ys };
+}
+function makeSplit(ids, seqLen, trainFrac) {
+  const { xs, ys } = buildSequences(ids, seqLen);
+  const nTrain = Math.max(1, Math.floor(xs.length * trainFrac));
+  return {
+    nTrain,
+    trainXs: xs.slice(0, nTrain), trainYs: ys.slice(0, nTrain),
+    testXs:  xs.slice(nTrain),    testYs:  ys.slice(nTrain)
+  };
+}
+
+// =====================================================
+// Modell
+// =====================================================
+function buildModel(vocabSize, cfg) {
+  const m = tf.sequential();
+  m.add(tf.layers.embedding({
+    inputDim: vocabSize, outputDim: cfg.embeddingDim,
+    inputLength: cfg.seqLen
+  }));
+  for (let l = 0; l < cfg.numLayers; l++) {
+    m.add(tf.layers.lstm({ units: cfg.units, returnSequences: l < cfg.numLayers - 1, dropout: cfg.dropout }));
+  }
+  if (cfg.dropout > 0) m.add(tf.layers.dropout({ rate: cfg.dropout }));
+  m.add(tf.layers.dense({ units: vocabSize, activation: "softmax" }));
+  m.compile({ optimizer: tf.train.adam(cfg.lr), loss: "sparseCategoricalCrossentropy", metrics: ["acc"] });
+  return m;
+}
+
+async function trainModel(m, xs, ys, cfg, onEpoch) {
+  const xT = tf.tensor2d(xs, [xs.length, cfg.seqLen], "int32");
+  const yT = tf.tensor1d(ys, "float32");
+  try {
+    await m.fit(xT, yT, {
+      epochs: cfg.epochs, batchSize: cfg.batch, shuffle: true, verbose: 0,
+      callbacks: {
+        onEpochEnd: async (epoch, logs) => {
+          if (onEpoch) onEpoch(epoch + 1, cfg.epochs, logs);
+          await tf.nextFrame();
+        }
+      }
+    });
+  } finally {
+    xT.dispose(); yT.dispose();
+  }
+}
+
+// =====================================================
+// Inferenz
+// =====================================================
+function lastContext(ids, seqLen) {
+  const ctx = [];
+  for (let j = ids.length - seqLen; j < ids.length; j++) ctx.push(j < 0 ? PAD_IDX : ids[j]);
+  return ctx;
+}
+function predictDist(ids) {
+  return tf.tidy(() => {
+    const ctx = lastContext(ids, CFG.seqLen);
+    const x = tf.tensor2d([ctx], [1, CFG.seqLen], "int32");
+    const out = model.predict(x);
+    return Array.from(out.dataSync());
+  });
+}
+function topNFromDist(dist, n) {
+  const ranked = [];
+  for (let v = 0; v < dist.length; v++) {
+    if (v === PAD_IDX || v === UNK_IDX) continue;
+    ranked.push([v, dist[v]]);
+  }
+  ranked.sort((a, b) => b[1] - a[1]);
+  return ranked.slice(0, n).map(([v, p]) => ({ idx: v, token: vocab.tokens[v], prob: p }));
+}
+function greedyNext(ids) {
+  const dist = predictDist(ids);
+  let best = -1, bestP = -1;
+  for (let v = 0; v < dist.length; v++) {
+    if (v === PAD_IDX || v === UNK_IDX) continue;
+    if (dist[v] > bestP) { bestP = dist[v]; best = v; }
+  }
+  return best;
+}
+
+// =====================================================
+// Metriken: Top-k Accuracy + Perplexity
+// =====================================================
+async function evaluate(xs, ys, kValues) {
+  if (xs.length === 0) {
+    const acc = {}; kValues.forEach(k => acc[k] = NaN);
+    return { acc, ppl: NaN, n: 0 };
+  }
+  const maxK = Math.max(...kValues);
+  const hits = {}; kValues.forEach(k => hits[k] = 0);
+  let logSum = 0;
+  const CHUNK = 256;
+  for (let start = 0; start < xs.length; start += CHUNK) {
+    const batch = xs.slice(start, start + CHUNK);
+    const probs = tf.tidy(() => {
+      const x = tf.tensor2d(batch, [batch.length, CFG.seqLen], "int32");
+      return model.predict(x).arraySync();
+    });
+    for (let r = 0; r < batch.length; r++) {
+      const trueIdx = ys[start + r];
+      const dist = probs[r];
+      const pTrue = Math.max(dist[trueIdx], 1e-9);
+      logSum += -Math.log(pTrue);
+      let rank = 0;
+      for (let v = 0; v < dist.length; v++) if (dist[v] > pTrue) { rank++; if (rank >= maxK) break; }
+      for (const k of kValues) if (rank < k) hits[k]++;
+    }
+    await tf.nextFrame();
+  }
+  const acc = {}; kValues.forEach(k => acc[k] = hits[k] / xs.length);
+  return { acc, ppl: Math.exp(logSum / xs.length), n: xs.length };
+}
+
+// =====================================================
+// UI: Status
+// =====================================================
+const statusEl = document.getElementById("globalStatus");
+const progressEl = document.querySelector("#globalProgress > span");
+function setStatus(msg, kind) {
+  statusEl.classList.remove("is-ready", "is-error", "is-warn");
+  if (kind) statusEl.classList.add("is-" + kind);
+  statusEl.firstChild.nodeValue = msg + " ";
+}
+function setProgress(pct) { progressEl.style.width = Math.max(0, Math.min(100, pct)) + "%"; }
+
+// =====================================================
+// UI: Hyperparameter-Felder
+// =====================================================
+const P = { ep: "inEpochs", batch: "inBatch", lr: "inLr", seq: "inSeq", emb: "inEmb", units: "inUnits" };
+function setParamDefaults() {
+  document.getElementById(P.ep).value = CFG.epochs;
+  document.getElementById(P.batch).value = CFG.batch;
+  document.getElementById(P.lr).value = CFG.lr;
+  document.getElementById(P.seq).value = CFG.seqLen;
+  document.getElementById(P.emb).value = CFG.embeddingDim;
+  document.getElementById(P.units).value = CFG.units;
+}
+function readParams() {
+  const num = (id, def, int) => {
+    const el = document.getElementById(id);
+    const v = el ? +el.value : def;
+    if (!isFinite(v) || v <= 0) return def;
+    return int ? Math.floor(v) : v;
+  };
+  return {
+    epochs: num(P.ep, CFG.epochs, true),
+    batch: num(P.batch, CFG.batch, true),
+    lr: num(P.lr, CFG.lr, false),
+    seqLen: num(P.seq, CFG.seqLen, true),
+    embeddingDim: num(P.emb, CFG.embeddingDim, true),
+    units: num(P.units, CFG.units, true),
+    numLayers: CFG.numLayers
+  };
+}
+function showParams() {
+  document.getElementById("pEmb").textContent = CFG.embeddingDim;
+  document.getElementById("pUnits").textContent = CFG.units;
+  document.getElementById("pVocab").textContent = vocab ? vocab.tokens.length : "…";
+  document.getElementById("pSeq").textContent = CFG.seqLen;
+  document.getElementById("pDrop").textContent = CFG.dropout;
+  document.getElementById("pLr").textContent = CFG.lr;
+  document.getElementById("pBatch").textContent = CFG.batch;
+  document.getElementById("pEpochs").textContent = CFG.epochs;
+}
+
+// =====================================================
+// UI: Korpus-Anzeige
+// =====================================================
+function showCorpusInfo() {
+  document.getElementById("statTokens").textContent = corpusIds.length;
+  document.getElementById("statVocab").textContent = vocab.tokens.length + " (inkl. <pad>, <unk>)";
+  document.getElementById("statSeq").textContent =
+    splitInfo ? (splitInfo.trainXs.length + " / " + splitInfo.testXs.length) : "…";
+  document.getElementById("corpusExcerpt").textContent = corpusText.slice(0, 1200).trim() + " …";
+  document.getElementById("seedLen").textContent = CFG.seqLen;
+  document.getElementById("topNlabel").textContent = CFG.topN;
+}
+
+// =====================================================
+// Charts
+// =====================================================
+function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
+
+function initLossChart() {
+  destroyChart("loss");
+  charts.loss = new Chart(document.getElementById("lossChart"), {
+    type: "line",
+    data: { labels: [], datasets: [
+      { label: "Loss", data: [], borderColor: "#1a1a1a", backgroundColor: "#1a1a1a", borderWidth: 2, pointRadius: 0, yAxisID: "y" },
+      { label: "Accuracy", data: [], borderColor: "#1565c0", backgroundColor: "#1565c0", borderWidth: 2, pointRadius: 0, yAxisID: "y1" }
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { intersect: false, mode: "index" },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+      scales: {
+        x: { title: { display: true, text: "Epoche" }, grid: { color: "rgba(0,0,0,.06)" } },
+        y: { position: "left", title: { display: true, text: "Loss" }, grid: { color: "rgba(0,0,0,.06)" } },
+        y1: { position: "right", min: 0, max: 1, title: { display: true, text: "Accuracy" }, grid: { drawOnChartArea: false } }
+      }
+    }
+  });
+}
+function pushLoss(epoch, logs) {
+  const c = charts.loss; if (!c) return;
+  c.data.labels.push(epoch);
+  c.data.datasets[0].data.push(logs.loss);
+  c.data.datasets[1].data.push(logs.acc != null ? logs.acc : (logs.accuracy != null ? logs.accuracy : null));
+  c.update("none");
+}
+function renderLossHistory(history) {
+  if (!history || !history.length) return;
+  initLossChart();
+  const c = charts.loss;
+  history.forEach((h, i) => {
+    c.data.labels.push(i + 1);
+    c.data.datasets[0].data.push(h.loss);
+    c.data.datasets[1].data.push(h.acc);
+  });
+  c.update("none");
+}
+
+function renderKAccChart() {
+  if (!lastMetrics) return;
+  destroyChart("kacc");
+  const ks = CFG.kValues;
+  charts.kacc = new Chart(document.getElementById("kAccChart"), {
+    type: "bar",
+    data: { labels: ks.map(k => "k=" + k), datasets: [
+      { label: "Train", data: ks.map(k => +(lastMetrics.train.acc[k] * 100).toFixed(1)), backgroundColor: "#1565c0" },
+      { label: "Test",  data: ks.map(k => +(lastMetrics.test.acc[k] * 100).toFixed(1)), backgroundColor: "#ef6c00" }
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } },
+        tooltip: { callbacks: { label: ctx => ctx.dataset.label + ": " + ctx.parsed.y + " %" } } },
+      scales: { y: { min: 0, max: 100, title: { display: true, text: "Trefferquote (%)" } } }
+    }
+  });
+}
+
+function renderPredChart(top) {
+  destroyChart("pred");
+  charts.pred = new Chart(document.getElementById("predChart"), {
+    type: "bar",
+    data: { labels: top.map(t => t.token), datasets: [
+      { label: "Wahrscheinlichkeit", data: top.map(t => +(t.prob * 100).toFixed(2)), backgroundColor: "#1a1a1a" }
+    ]},
+    options: {
+      indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ctx.parsed.x + " %" } } },
+      scales: { x: { min: 0, title: { display: true, text: "Wahrscheinlichkeit (%)" } } }
+    }
+  });
+}
+
+// =====================================================
+// Metriken-/Resultat-Anzeige
+// =====================================================
+function fmtPct(v) { return isFinite(v) ? (v * 100).toFixed(1) + " %" : "–"; }
+function fmtNum(v, d) { return isFinite(v) ? v.toFixed(d == null ? 2 : d) : "–"; }
+const SUP = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+function fmtPpl(v) {
+  if (!isFinite(v)) return "–";
+  if (v < 1000) return v.toFixed(2);
+  const exp = Math.floor(Math.log10(v));
+  const mant = (v / Math.pow(10, exp)).toFixed(1);
+  const sup = String(exp).split("").map(c => SUP[c] || c).join("");
+  return "≈ " + mant + "·10" + sup;
+}
+
+function showMetrics() {
+  if (!lastMetrics) return;
+  const set = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
+  for (const part of ["train", "test"]) {
+    for (const k of CFG.kValues) set(`[data-m="${part}-${k}"]`, fmtPct(lastMetrics[part].acc[k]));
+    set(`[data-m="${part}-ppl"]`, fmtPpl(lastMetrics[part].ppl));
+  }
+  renderKAccChart();
+  updateDiscussion();
+}
+
+function updateDiscussion() {
+  if (!lastMetrics) return;
+  const t = lastMetrics.train, e = lastMetrics.test;
+  const el = document.getElementById("discussion");
+  el.innerHTML =
+    `<p>Das Modell sagt das nächste Wort auf den Trainingssequenzen sehr treffsicher vorher ` +
+    `(Top-1 ${fmtPct(t.acc[1])}, Top-10 ${fmtPct(t.acc[10])}, Perplexity ${fmtPpl(t.ppl)}), ` +
+    `auf ungesehenen Testsequenzen deutlich schlechter ` +
+    `(Top-1 ${fmtPct(e.acc[1])}, Top-10 ${fmtPct(e.acc[10])}, Perplexity ${fmtPpl(e.ppl)}). ` +
+    `Diese Lücke ist bei einem so kleinen Korpus zu erwarten: zwei LSTM-Layer mit je 100 Units haben genug Kapazität, ` +
+    `die rund ${corpusIds.length} Tokens weitgehend auswendig zu lernen; die extrem hohe Test-Perplexity rührt daher, ` +
+    `dass das überkonfidente Softmax ungesehenen Fortsetzungen kaum Wahrscheinlichkeit zuweist. ` +
+    `Genau das zeigt die Rekonstruktion in L4.3 – ab dem Seed gibt das Modell den Anfang des Korpus über weite Strecken wörtlich wieder. ` +
+    `Top-k mit größerem k steigt erwartungsgemäß stark an, weil das wahre Wort dann fast immer in der Kandidatenliste liegt. ` +
+    `Eine Embedding-Schicht statt One-Hot-Eingabe spart Speicher und beschleunigt das Training spürbar. ` +
+    `Mehr und vielfältigere Daten würden die Test-Perplexity senken, die wörtliche Rekonstruktion erschweren und damit auch das Datenschutzrisiko verringern. ` +
+    `Gelernt: ein LSTM-Sprachmodell ist im Kern ein konditionaler Wort-Klassifikator, dessen Generalisierung unmittelbar von Datenmenge und Modellkapazität abhängt.</p>`;
+}
+
+// =====================================================
+// Interaktion (L3)
+// =====================================================
+const promptEl = document.getElementById("promptInput");
+const msgEl = document.getElementById("promptMsg");
+const tokPreviewEl = document.getElementById("tokensPreview");
+const chipsEl = document.getElementById("chips");
+
+function setMsg(text, kind) {
+  msgEl.className = "field-msg" + (kind ? " " + kind : "");
+  msgEl.textContent = text || "";
+}
+function showTokenPreview(tokens, unknowns) {
+  if (tokens.length === 0) { tokPreviewEl.innerHTML = ""; return; }
+  tokPreviewEl.innerHTML = "Erkannte Tokens: " +
+    tokens.map(t => `<code>${escapeHtml(t)}</code>`).join("") +
+    (unknowns.length ? ` &nbsp;·&nbsp; unbekannt: ${unknowns.map(u => `<code>${escapeHtml(u)}</code>`).join("")}` : "");
+}
+function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+// validiert + tokenisiert die Eingabe; gibt null bei Fehler zurück
+function validatedContext() {
+  const raw = promptEl.value;
+  const trimmed = raw.trim();
+  if (!trimmed) { setMsg("Bitte zuerst einen Anfangstext eingeben.", "err"); tokPreviewEl.innerHTML = ""; chipsEl.innerHTML = ""; destroyChart("pred"); return null; }
+  const tokens = tokenize(trimmed);
+  if (tokens.length === 0) { setMsg("Keine gültigen Wörter erkannt. Bitte Buchstaben verwenden.", "err"); return null; }
+  const unknowns = tokens.filter(t => !vocab.idx.has(t));
+  showTokenPreview(tokens, unknowns);
+  if (unknowns.length) {
+    setMsg(`Hinweis: ${unknowns.length} Wort/Wörter nicht im Vokabular – wird als <unk> behandelt: ${unknowns.join(", ")}`, "warn");
+  } else {
+    setMsg("Eingabe gültig.", "ok");
+  }
+  return tokens.map(toId);
+}
+
+function renderPredictions(ids) {
+  const dist = predictDist(ids);
+  const top = topNFromDist(dist, CFG.topN);
+  chipsEl.innerHTML = "";
+  top.forEach((t, i) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip" + (i === 0 ? " top" : "");
+    chip.setAttribute("role", "listitem");
+    chip.innerHTML = `${escapeHtml(t.token)} <span class="p">${(t.prob * 100).toFixed(1)} %</span>`;
+    chip.addEventListener("click", () => appendWord(t.token));
+    chipsEl.appendChild(chip);
+  });
+  renderPredChart(top);
+  return top;
+}
+
+function appendWord(token) {
+  const cur = promptEl.value.replace(/\s+$/, "");
+  // Satzzeichen ohne führendes Leerzeichen anhängen
+  promptEl.value = ".,!?;:".includes(token) ? cur + token + " " : cur + " " + token + " ";
+  const ids = validatedContext();
+  if (ids) renderPredictions(ids);
+}
+
+function doPredict() {
+  if (!modelReady()) return;
+  const ids = validatedContext();
+  if (!ids) return;
+  renderPredictions(ids);
+}
+function doNext() {
+  if (!modelReady()) return;
+  const ids = validatedContext();
+  if (!ids) return;
+  const best = greedyNext(ids);
+  if (best < 0) { setMsg("Keine Vorhersage möglich.", "warn"); return; }
+  appendWord(vocab.tokens[best]);
+}
+async function doAuto() {
+  if (!modelReady()) return;
+  let ids = validatedContext();
+  if (!ids) return;
+  autoStop = false;
+  setButtonsForAuto(true);
+  try {
+    for (let i = 0; i < CFG.autoMax && !autoStop; i++) {
+      const best = greedyNext(ids);
+      if (best < 0) break;
+      appendWord(vocab.tokens[best]);
+      ids = idsFromText(promptEl.value);
+      await new Promise(r => setTimeout(r, CFG.autoDelayMs));
+    }
+  } finally {
+    setButtonsForAuto(false);
+  }
+}
+function doReset() {
+  promptEl.value = "";
+  chipsEl.innerHTML = "";
+  setMsg("", null);
+  tokPreviewEl.innerHTML = "";
+  destroyChart("pred");
+  autoStop = true;
+  setStatus("Setze Netzwerk zurück …");
+  reloadActiveModel().then(() => setStatus("Text geleert und Netzwerk zurückgesetzt.", "ready"))
+    .catch(err => setStatus("Reset fehlgeschlagen: " + err.message, "error"));
+}
+function setButtonsForAuto(running) {
+  document.getElementById("btnStop").disabled = !running;
+  ["btnPredict", "btnNext", "btnAuto", "btnReset"].forEach(id => document.getElementById(id).disabled = running);
+}
+function modelReady() {
+  if (!model || !vocab) { setMsg("Modell ist noch nicht bereit.", "err"); return false; }
+  return true;
+}
+
+// =====================================================
+// Rekonstruktion (L4.3)
+// =====================================================
+function doReconstruction() {
+  if (!modelReady()) return;
+  const seqLen = CFG.seqLen;
+  const seed = corpusIds.slice(0, seqLen);
+  const genIds = seed.slice();
+  for (let i = 0; i < CFG.reconWords; i++) {
+    const best = greedyNext(genIds);
+    if (best < 0) break;
+    genIds.push(best);
+  }
+  const origIds = corpusIds.slice(0, genIds.length);
+  let matches = 0;
+  const genHtml = [], origHtml = [];
+  for (let i = 0; i < genIds.length; i++) {
+    const gTok = vocab.tokens[genIds[i]];
+    const oTok = vocab.tokens[origIds[i]];
+    const isSeed = i < seqLen;
+    const same = origIds[i] !== undefined && genIds[i] === origIds[i];
+    if (!isSeed && same) matches++;
+    const cls = isSeed ? "" : (same ? "match" : "miss");
+    genHtml.push(`<span class="${cls}">${escapeHtml(gTok)}</span>`);
+    if (oTok !== undefined) origHtml.push(escapeHtml(oTok));
+  }
+  const compared = genIds.length - seqLen;
+  document.getElementById("reconGen").innerHTML = prettyTokensHtml(genHtml);
+  document.getElementById("reconOrig").textContent = detokenize(origIds.map(i => vocab.tokens[i]));
+  document.getElementById("reconRate").textContent =
+    `Übereinstimmung nach dem Seed: ${matches} von ${compared} Tokens (${(matches / Math.max(1, compared) * 100).toFixed(0)} %).`;
+}
+function prettyTokensHtml(spans) {
+  // Satzzeichen-Spans ohne führendes Leerzeichen
+  let html = "";
+  spans.forEach((s, i) => {
+    const isPunct = /<span[^>]*>[.,!?;:]<\/span>/.test(s);
+    html += (i === 0 || isPunct ? "" : " ") + s;
+  });
+  return html;
+}
+
+// =====================================================
+// Laden / Trainieren / Cache
+// =====================================================
+async function fetchCorpus() {
+  const r = await fetch(PRETRAINED.corpus);
+  if (!r.ok) throw new Error("corpus.txt nicht gefunden");
+  return await r.text();
+}
+async function fetchMeta() {
+  try {
+    const r = await fetch(PRETRAINED.meta);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+}
+function applyMetaToCfg(meta) {
+  if (!meta) return;
+  if (meta.seqLen) CFG.seqLen = meta.seqLen;
+  if (meta.embeddingDim) CFG.embeddingDim = meta.embeddingDim;
+  if (meta.units) CFG.units = meta.units;
+  if (meta.numLayers) CFG.numLayers = meta.numLayers;
+  if (meta.dropout != null) CFG.dropout = meta.dropout;
+  if (meta.lr) CFG.lr = meta.lr;
+  if (meta.batch) CFG.batch = meta.batch;
+  if (meta.epochs) CFG.epochs = meta.epochs;
+}
+
+async function loadFromCacheOrPretrained() {
+  // 1) gecachtes (neu trainiertes) Modell bevorzugen
+  try {
+    const models = await tf.io.listModels();
+    if (models[MODEL_CACHE_KEY]) {
+      const cachedMeta = JSON.parse(localStorage.getItem(MODEL_CACHE_KEY + ":meta") || "null");
+      if (cachedMeta) {
+        applyMetaToCfg(cachedMeta);
+        vocab = makeVocab(cachedMeta.tokens);
+        loadedHistory = cachedMeta.lossHistory || null;
+        model = await tf.loadLayersModel(MODEL_CACHE_KEY);
+        return "cache";
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  // 2) ausgeliefertes vortrainiertes Modell
+  const meta = await fetchMeta();
+  if (meta && meta.tokens) {
+    applyMetaToCfg(meta);
+    vocab = makeVocab(meta.tokens);
+    loadedHistory = meta.lossHistory || null;
+    model = await tf.loadLayersModel(PRETRAINED.model);
+    return "pretrained";
+  }
+  return null;
+}
+
+async function reloadActiveModel() {
+  if (model) { model.dispose(); model = null; }
+  const src = await loadFromCacheOrPretrained();
+  if (!src) throw new Error("Kein Modell verfügbar");
+  prepareCorpusSplit();
+  showParams();
+  renderLossHistory(loadedHistory);
+  await computeAndShowMetrics();
+  return src;
+}
+
+function prepareCorpusSplit() {
+  corpusIds = idsFromText(corpusText);
+  splitInfo = makeSplit(corpusIds, CFG.seqLen, CFG.trainFrac);
+}
+
+async function computeAndShowMetrics() {
+  setStatus("Berechne Trefferquote und Perplexity …");
+  const train = await evaluate(splitInfo.trainXs, splitInfo.trainYs, CFG.kValues);
+  const test = await evaluate(splitInfo.testXs, splitInfo.testYs, CFG.kValues);
+  lastMetrics = { train, test };
+  showCorpusInfo();
+  showMetrics();
+}
+
+async function saveToCache(meta) {
+  try {
+    await model.save(MODEL_CACHE_KEY);
+    localStorage.setItem(MODEL_CACHE_KEY + ":meta", JSON.stringify(meta));
+  } catch (e) { /* ignore */ }
+}
+
+// neu trainieren (im Browser)
+async function retrain() {
+  if (busy) return;
+  busy = true;
+  const params = readParams();
+  Object.assign(CFG, params);
+  try {
+    setStatus("Baue Vokabular und Trainingssequenzen …");
+    setProgress(0);
+    vocab = buildVocab(tokenize(corpusText));
+    prepareCorpusSplit();
+    showCorpusInfo();
+    showParams();
+
+    if (model) { model.dispose(); model = null; }
+    model = buildModel(vocab.tokens.length, CFG);
+    initLossChart();
+
+    const t0 = performance.now();
+    await trainModel(model, splitInfo.trainXs, splitInfo.trainYs, CFG, (ep, tot, logs) => {
+      setStatus(`Training … Epoche ${ep}/${tot} – Loss ${logs.loss.toFixed(3)}, Acc ${(logs.acc != null ? logs.acc : logs.accuracy || 0).toFixed(3)}`);
+      setProgress(ep / tot * 100);
+      pushLoss(ep, logs);
+    });
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    document.getElementById("trainInfo").textContent =
+      `Zuletzt trainiert: ${CFG.epochs} Epochen in ${secs} s (Backend: ${tf.getBackend()}).`;
+
+    await saveToCache(metaFromCfg());
+    await computeAndShowMetrics();
+    setStatus("Training abgeschlossen. Modell im Browser-Cache gespeichert.", "ready");
+    setProgress(100);
+  } catch (err) {
+    setStatus("Trainingsfehler: " + err.message, "error");
+    console.error(err);
+  } finally {
+    busy = false;
+  }
+}
+
+function metaFromCfg() {
+  return {
+    tokens: vocab.tokens,
+    seqLen: CFG.seqLen, embeddingDim: CFG.embeddingDim, units: CFG.units,
+    numLayers: CFG.numLayers, dropout: CFG.dropout, lr: CFG.lr, batch: CFG.batch, epochs: CFG.epochs,
+    corpusName: "Grimms Märchen (3 Märchen)"
+  };
+}
+
+// =====================================================
+// Modell speichern / laden (Datei)
+// =====================================================
+function triggerDownload(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+async function saveModelToFiles() {
+  if (!model) { setStatus("Kein Modell vorhanden.", "warn"); return; }
+  await new Promise((resolve, reject) => {
+    const handler = tf.io.withSaveHandler(async artifacts => {
+      try {
+        const modelJson = {
+          modelTopology: artifacts.modelTopology, format: "layers-model",
+          generatedBy: artifacts.generatedBy || "tfjs-layers", convertedBy: artifacts.convertedBy || null,
+          weightsManifest: [{ paths: ["model.weights.bin"], weights: artifacts.weightSpecs }]
+        };
+        triggerDownload(new Blob([JSON.stringify(modelJson)], { type: "application/json" }), "model.json");
+        await new Promise(r => setTimeout(r, 150));
+        triggerDownload(new Blob([artifacts.weightData], { type: "application/octet-stream" }), "model.weights.bin");
+        await new Promise(r => setTimeout(r, 150));
+        triggerDownload(new Blob([JSON.stringify(metaFromCfg())], { type: "application/json" }), "lm-meta.json");
+        resolve();
+      } catch (e) { reject(e); }
+    });
+    model.save(handler).catch(reject);
+  });
+  setStatus("Modell als model.json + model.weights.bin + lm-meta.json gespeichert.", "ready");
+}
+
+// =====================================================
+// Event-Wiring
+// =====================================================
+document.getElementById("btnPredict").addEventListener("click", doPredict);
+document.getElementById("btnNext").addEventListener("click", doNext);
+document.getElementById("btnAuto").addEventListener("click", doAuto);
+document.getElementById("btnStop").addEventListener("click", () => { autoStop = true; });
+document.getElementById("btnReset").addEventListener("click", doReset);
+document.getElementById("btnRecon").addEventListener("click", doReconstruction);
+document.getElementById("btnTrain").addEventListener("click", retrain);
+document.getElementById("btnSaveModel").addEventListener("click", () => saveModelToFiles().catch(e => setStatus("Speichern fehlgeschlagen: " + e.message, "error")));
+
+document.getElementById("btnClearCache").addEventListener("click", async () => {
+  try {
+    await tf.io.removeModel(MODEL_CACHE_KEY);
+    localStorage.removeItem(MODEL_CACHE_KEY + ":meta");
+  } catch (e) { /* ignore */ }
+  setStatus("Cache geleert. Lade vortrainiertes Modell …");
+  try { await reloadActiveModel(); setStatus("Vortrainiertes Modell wiederhergestellt.", "ready"); }
+  catch (e) { setStatus("Konnte vortrainiertes Modell nicht laden: " + e.message, "error"); }
+});
+
+const modelFileInput = document.getElementById("modelFileInput");
+document.getElementById("btnLoadModel").addEventListener("click", () => modelFileInput.click());
+modelFileInput.addEventListener("change", async e => {
+  const files = Array.from(e.target.files || []);
+  const json = files.find(f => f.name.endsWith(".json") && !f.name.includes("meta"));
+  const bin = files.find(f => f.name.endsWith(".bin"));
+  const metaF = files.find(f => f.name.includes("meta") && f.name.endsWith(".json"));
+  if (!json || !bin) { setStatus("Bitte model.json und model.weights.bin zusammen wählen (optional lm-meta.json).", "error"); modelFileInput.value = ""; return; }
+  try {
+    if (metaF) {
+      const meta = JSON.parse(await metaF.text());
+      applyMetaToCfg(meta);
+      if (meta.tokens) vocab = makeVocab(meta.tokens);
+    }
+    if (model) { model.dispose(); model = null; }
+    model = await tf.loadLayersModel(tf.io.browserFiles([json, bin]));
+    prepareCorpusSplit();
+    showParams();
+    await computeAndShowMetrics();
+    setStatus("Modell aus Datei geladen.", "ready");
+  } catch (err) {
+    setStatus("Modell-Laden fehlgeschlagen: " + err.message, "error");
+  } finally {
+    modelFileInput.value = "";
+  }
+});
+
+// Enter im Textfeld = Vorhersage (Shift+Enter = Zeilenumbruch)
+promptEl.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doPredict(); }
+});
+
+// Hilfe-Popover
+document.querySelectorAll(".help").forEach(help => {
+  const btn = help.querySelector(".help-btn");
+  btn.addEventListener("click", e => {
+    e.stopPropagation();
+    document.querySelectorAll(".help.is-open").forEach(h => { if (h !== help) { h.classList.remove("is-open"); h.querySelector(".help-btn").setAttribute("aria-expanded", "false"); } });
+    const open = help.classList.toggle("is-open");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+});
+document.addEventListener("click", e => { if (!e.target.closest(".help")) document.querySelectorAll(".help.is-open").forEach(h => { h.classList.remove("is-open"); h.querySelector(".help-btn").setAttribute("aria-expanded", "false"); }); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".help.is-open").forEach(h => { h.classList.remove("is-open"); h.querySelector(".help-btn").setAttribute("aria-expanded", "false"); }); });
+
+// =====================================================
+// Start
+// =====================================================
+(async function init() {
+  try {
+    setParamDefaults();
+    initLossChart();
+    setStatus("Initialisiere TensorFlow.js …");
+    try { await tf.setBackend("webgl"); } catch (_) {}
+    await tf.ready();
+    setStatus("Lade Korpus …");
+    corpusText = await fetchCorpus();
+
+    setStatus("Lade Modell …");
+    const src = await loadFromCacheOrPretrained();
+    if (!src) {
+      // Kein vortrainiertes Modell vorhanden: Korpus zeigen, Training anbieten
+      vocab = buildVocab(tokenize(corpusText));
+      prepareCorpusSplit();
+      showParams(); showCorpusInfo();
+      setStatus("Kein vortrainiertes Modell gefunden. Bitte im Panel „Modell neu trainieren“ wählen.", "warn");
+      return;
+    }
+    prepareCorpusSplit();
+    showParams();
+    renderLossHistory(loadedHistory);
+    document.getElementById("trainInfo").textContent = (src === "cache"
+      ? `Aktives Modell: im Browser neu trainiert (Cache, ${CFG.epochs} Epochen). Kurve = Trainingsverlauf dieses Modells.`
+      : `Aktives Modell: vortrainiert geladen aus /pretrained/ (${CFG.epochs} Epochen). Kurve = Trainingsverlauf des ausgelieferten Modells.`);
+    await computeAndShowMetrics();
+
+    setStatus("Bereit. Gib einen Anfangstext ein und klicke „Vorhersage“.", "ready");
+    setProgress(100);
+  } catch (err) {
+    setStatus("Initialisierung fehlgeschlagen: " + err.message, "error");
+    console.error(err);
+  }
+})();
+</script>
+</body>
+</html>
